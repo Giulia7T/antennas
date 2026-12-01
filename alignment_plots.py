@@ -14,7 +14,7 @@ def read_motor(folder):
         input: a folder "date_motor_number" containing all the .csv files with VNA data for each motor position
         outputs:
         - array with positions of the motor
-        - array with means of S12 and S21 for the central frequency
+        - array with S12 for the central frequency
         - the name of the motor and number of repetitions
         - the date to save all the files with a different name
         """
@@ -29,18 +29,16 @@ def read_motor(folder):
                         pos.append(float(file_info[ind_ax+1])) #the following word tells the position of that axis
                         #VNA data:
                         S12 = pandas.read_csv("./alignment/"+folder+"/"+file, skiprows=6)["S12(DB)"]
-                        S21 = pandas.read_csv("./alignment/"+folder+"/"+file, skiprows=6)["S21(DB)"]
-                        #average of the transmitted back and forth, at the central frequency
-                        S.append(np.mean([S12[len(S12)//2], S21[len(S21)//2]]))
+                        S.append(S12[len(S12)//2])
         return np.array(pos), np.array(S), folder.split("_")[3:], folder[:10]
 
 def parabola(x, par):
         a, b, c = par
         return a*pow(x, 2)+b*x+c
 
-def cos2(x, par):
-        z, A, phi = par
-        return z+A*pow(np.cos(x*np.pi/180+phi), 2)
+def log_cos2(x, par):
+        z, phi = par
+        return z+10*np.log10(pow(np.cos(x*np.pi/180+phi), 2))
 
 def function_motor(x, par, name):
         """
@@ -49,7 +47,7 @@ def function_motor(x, par, name):
         if name=="zrot" or name=="zlin":
                 return parabola(x, par)
         if name=="xrotII":
-                return cos2(x, par)
+                return log_cos2(x, par)
 
 def fit_mot(x, y, name):
         """
@@ -60,7 +58,7 @@ def fit_mot(x, y, name):
                 return np.polyfit(x, y, 2)
         if name=="xrotII":
                 #cos^2
-                return curve_fit(lambda t, *par: cos2(t, par), x, y, p0=[-66, 2, 0])[0]
+                return curve_fit(lambda t, *par: log_cos2(t, par), x, y, p0=[60, 0])[0]
         
 def zero(par, name):
         """
@@ -71,7 +69,7 @@ def zero(par, name):
                 return -par[1]/(2*par[0])
         if name=="xrotII":
                 #cos^2
-                return par[2]
+                return par[1]
 
 def plot_fit(x, y, motor, date):
         mot_to_name = {"zrot":"$\\rm z_{rot}$ [°]", "xrotII":"$\\rm x_{rot}$'' [°]", "zlin":"$\\rm z_{lin}$ [mm]"} #labels for plot
@@ -85,10 +83,14 @@ def plot_fit(x, y, motor, date):
         ax.set_ylabel("S [dB]")
         ax.set_title(motor[0]+" "+motor[1]+" "+date, size=40)
         ax.legend()
-        fig.savefig("alignment_plots/"+motor[0]+"_"+date+"_"+motor[1]+".png")
+        fig.savefig("alignment_plots/"+date+"/"+motor[0]+"_"+date+"_"+motor[1]+".png")
         plt.close()
         return 0
 
+date = input("Which day? (yyyy_mm_dd)\n")
+if not os.path.exists("alignment_plots/"+date):
+        os.makedirs("alignment_plots/"+date)
 for folder in os.listdir("./alignment"):
-        p, s, motor, date = read_motor(folder)
-        plot_fit(p, s, motor, date)
+        if folder.startswith(date):
+                p, s, motor, date = read_motor(folder)
+                plot_fit(p, s, motor, date)
