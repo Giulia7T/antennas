@@ -8,6 +8,8 @@ size = 20
 plt.rc("font", size=size)
 plt.rc("font", weight="normal")
 
+mot_to_ax = {"zrot":"ax2", "xrotII":"ax3", "zlin":"ax6"} #to translate the axis we have read given on the motor we're aligning
+
 #function to read files: each folder in "alignment" has a motor movement
 def read_motor(folder):
         """
@@ -15,21 +17,24 @@ def read_motor(folder):
         outputs:
         - array with positions of the motor
         - array with S12 for the central frequency
-        - the name of the motor and number of repetitions
-        - the date to save all the files with a different name
+        - the name of the motor and number of repetitions of measurements
+        - the date, to save all the files with a different name
         """
-        mot_to_ax = {"zrot":"ax2", "xrotII":"ax3", "zlin":"ax6"} #to know which axis to read depending on the motor we're aligning
         pos = []
         S = []
-        for file in os.listdir("./alignment/"+folder): #each file we want to read is .csv and has VNA data at different motor positions
-                if file.endswith(".csv"): #to ignore the log (.txt)
-                        file_info = np.array(file[:-4].split("_")) #all the words in the name: the motor to be aligned and all the axes
-                        ax = mot_to_ax[file_info[0]] #selecting the axis corresponding to the motor (first word in name)
-                        ind_ax = np.where(file_info==ax)[0][0] #the word that corresponds to that axis
-                        pos.append(float(file_info[ind_ax+1])) #the following word tells the position of that axis
-                        #VNA data:
-                        S12 = pandas.read_csv("./alignment/"+folder+"/"+file, skiprows=6)["S12(DB)"]
-                        S.append(S12[len(S12)//2])
+        #each file we want to read is .csv and has VNA data at different motor positions
+        all_files_log = np.array(os.listdir("./alignment/"+folder)) #all files in the correct folder
+        all_files = all_files_log[np.strings.endswith(all_files_log, ".csv")] #to ignore the log (.txt)
+        file_split = np.array(np.char.split(all_files, "_").tolist()) #all the words in the name: the motor to be aligned and all the axes
+        file_split[:, -1] = [str.removesuffix(".csv") for str in file_split[:, -1]] #to keep the number and not the ".csv"
+        #the motor positions are in the name, so we need to read the right axis
+        ax = mot_to_ax[file_split[0, 0]] #selecting the axis corresponding to the motor (first word in name)
+        ind_ax = np.where(file_split[0]==ax)[0][0] #the index of the word that corresponds to that axis, it's the same for every row
+        pos = list(map(float, file_split[:, ind_ax+1])) #motor angles
+        #VNA data:
+        for file in all_files:
+                S12 = pandas.read_csv("./alignment/"+folder+"/"+file, skiprows=6)["S12(DB)"]
+                S.append(S12[len(S12)//2])
         return np.array(pos), np.array(S), folder.split("_")[3:], folder[:10]
 
 def parabola(x, par):
@@ -88,9 +93,13 @@ def plot_fit(x, y, motor, date):
         return 0
 
 date = input("Which day? (yyyy_mm_dd)\n")
-if not os.path.exists("alignment_plots/"+date):
-        os.makedirs("alignment_plots/"+date)
-for folder in os.listdir("./alignment"):
-        if folder.startswith(date):
-                p, s, motor, date = read_motor(folder)
-                plot_fit(p, s, motor, date)
+#to find the right folder by date:
+alignments = np.array(os.listdir("./alignment"))
+folder = alignments[np.strings.startswith(alignments, date)]
+#to find the last alignment:
+last = max(list(map(int, np.array(np.char.split(folder, "_").tolist())[:, -1]))) #numbers of repeated alignments
+folder = folder[np.strings.endswith(folder, str(last))]
+
+for folder_mot in folder:
+        p, s, motor, date = read_motor(folder_mot)
+        plot_fit(p, s, motor, date)
